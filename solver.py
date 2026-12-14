@@ -15,7 +15,11 @@ def center(values, axis):
 
 
 def simplex_weights(candidates, target, ridge):
-    """Fit nonnegative weights summing to one, one per candidate along the first axis."""
+    """Fit nonnegative weights summing to one, one per candidate along the first axis.
+
+    The loss sums squared errors, so callers scale the penalty by the number
+    of periods (unit fit) or controls (time fit) used in the mean squared loss.
+    """
     n = len(candidates)
     design = candidates.reshape(n, -1).T
     weights = cp.Variable(n, nonneg=True)
@@ -25,45 +29,65 @@ def simplex_weights(candidates, target, ridge):
     return weights.value
 
 
-def unit_gap(panel, N_co, T_pre, ridge):
-    """Fit unit weights with a vector intercept and return each period's treated-control gap."""
-    pre = center(panel[:, :T_pre], axis=1)
-    omega = simplex_weights(pre[:N_co], pre[N_co:].mean(axis=0), ridge)
-    controls, treated = panel[:N_co], panel[N_co:]
+def unit_weights(pre, N_co, ridge):
+    """Center each unit over pre-periods to eliminate the vector intercept."""
+    pre = center(pre, axis=1)
+    return simplex_weights(pre[:N_co], pre[N_co:].mean(axis=0), ridge)
+
+
+def unit_gap(controls, treated, omega):
+    """Return the treated minus synthetic control gap for each period and component."""
     return treated.mean(axis=0) - np.average(controls, axis=0, weights=omega)
 
 
 def estimate_extrinsic_sdid(Y, N_co, T_pre):
     """Fit one set of time weights for the average post-treatment composition."""
     N, T, K = Y.shape
-    controls = Y[:N_co]
+    controls, treated = Y[:N_co], Y[N_co:]
     variance = np.diff(controls[:, :T_pre], axis=1).var(ddof=1)
     xi2 = math.sqrt((N - N_co) * (T - T_pre) * K) * variance
-    gap = unit_gap(Y, N_co, T_pre, xi2 * T_pre)
+    omega = unit_weights(Y[:, :T_pre], N_co, xi2 * T_pre)
 
     # Center each component over controls to fit the time-weight intercept.
     periods = center(controls, axis=0).swapaxes(0, 1)
     post_mean = periods[T_pre:].mean(axis=0)
     lam = simplex_weights(periods[:T_pre], post_mean, 1e-12 * variance * N_co)
+
+    gap = unit_gap(controls, treated, omega)
     return gap[T_pre:].mean(axis=0) - lam @ gap[:T_pre]
 
 
 def estimate_intrinsic_sdid(Y, N_co, T_pre):
     """Fit period-specific shifts in centered log-ratios, then average effects in proportions."""
+    N, T, K = Y.shape
+    N_tr, T_post = N - N_co, T - T_pre
+
+    # Step 1. Apply clr map to data. 
     Z = center(np.log(Y), axis=-1)
-    N, T, K = Z.shape
     controls, treated = Z[:N_co], Z[N_co:]
+
+    # Step 2. Fit unit weights.
     changes = np.diff(controls[:, :T_pre], axis=1)
-    variance = changes.var(axis=(0, 1)).sum() / (K - 1)
-    eta = math.sqrt((N - N_co) * (T - T_pre) * (K - 1)) * variance
-    gap = unit_gap(Z, N_co, T_pre, eta * T_pre)
+    sigma2 = changes.var(axis=(0, 1)).sum() / (K - 1)
+    eta = math.sqrt(N_tr * T_post * (K - 1)) * sigma2
+    omega = unit_weights(Z[:, :T_pre], N_co, eta * T_pre)
 
+    # Step 3. Fit time weights.
     periods = center(controls, axis=0).swapaxes(0, 1)
-    time_ridge = 1e-12 * variance * N_co
-    shifts = []
-    for t in range(T_pre, T):
-        lam = simplex_weights(periods[:T_pre], periods[t], time_ridge)
-        shifts.append(gap[t] - lam @ gap[:T_pre])
+    time_ridge = 1e-12 * sigma2 * N_co
+    lam = np.stack([
+        simplex_weights(periods[:T_pre], target, time_ridge)
+        for target in periods[T_pre:]
+    ])
 
-    counterfactual = softmax(treated[:, T_pre:] - shifts, axis=-1)
-    return (Y[N_co:, T_pre:] - counterfactual).mean(axis=(0, 1))
+    # Step 4. Estimate counterfactuals in CLR space.
+    gap = unit_gap(controls, treated, omega)
+    tau = gap[T_pre:] - lam @ gap[:T_pre]
+    counterfactual_clr = treated[:, T_pre:] - tau
+
+    # Step 5. Map counterfactuals estimates back to the simplex. 
+    counterfactual = softmax(counterfactual_clr, axis=-1)
+
+    # Step 6. Average effects over treated units and post-treatment periods.
+    att_by_period = (Y[N_co:, T_pre:] - counterfactual).mean(axis=0)
+    return att_by_period.mean(axis=0)
