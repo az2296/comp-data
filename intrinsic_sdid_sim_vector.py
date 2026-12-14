@@ -49,7 +49,7 @@ def parse_args():
             type=type(default), default=default, help=name.replace("_", " "),
         )
 
-    parser.add_argument("--reps", type=int, default=50, help="Replications for this setting")
+    parser.add_argument("--reps", type=int, default=1000, help="Replications for this setting")
     parser.add_argument("--workers", type=int, help="Parallel workers")
     parser.add_argument("--append-to", type=Path, help="Append to a CSV and its matching _config.txt file")
     return parser.parse_args()
