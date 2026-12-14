@@ -25,7 +25,7 @@ def simplex_weights(candidates, target, ridge):
     weights = cp.Variable(n, nonneg=True)
     loss = cp.sum_squares(design @ weights - target.ravel()) + ridge * cp.sum_squares(weights)
     problem = cp.Problem(cp.Minimize(loss), [cp.sum(weights) == 1])
-    problem.solve(solver=cp.CLARABEL, tol_gap_abs=1e-10, tol_gap_rel=1e-11)
+    problem.solve(solver=cp.CLARABEL)
     return weights.value
 
 
