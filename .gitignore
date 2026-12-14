@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+
+# Generated simulation results and run settings
+results*.csv
+results*_config.txt
+simulation_config.txt
+results*.csv.*/
