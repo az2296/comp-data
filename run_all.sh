@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Usage: ./run_all.sh [--output results.csv] [--reps 50] [--workers 4] [noise/mean options]
-set -euo pipefail
+set -e
 
 output=results.csv
-if [[ ${1:-} == --output ]]; then
+if [[ $1 == --output ]]; then
     output=$2
     shift 2
 fi
 
 script="$(dirname "$0")/intrinsic_sdid_sim_vector.py"
-if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+if [[ $1 == --help || $1 == -h ]]; then
     echo "Usage: $0 [--output results.csv] [--reps 50] [--workers 4] [noise/mean options]"
     echo "Runs all 48 settings. Use python3 $script --help for noise and mean options."
     exit 0

@@ -1,6 +1,6 @@
 """Extrinsic and intrinsic SDID for panels indexed by unit, period and component.
 
-The first Nco units are controls and the first T0 periods precede treatment.
+The first N_co units are controls and the first T_pre periods precede treatment.
 """
 
 import math
@@ -25,45 +25,45 @@ def simplex_weights(candidates, target, ridge):
     return weights.value
 
 
-def unit_gap(panel, Nco, T0, ridge):
+def unit_gap(panel, N_co, T_pre, ridge):
     """Fit unit weights with a vector intercept and return each period's treated-control gap."""
-    pre = center(panel[:, :T0], axis=1)
-    omega = simplex_weights(pre[:Nco], pre[Nco:].mean(axis=0), ridge)
-    controls, treated = panel[:Nco], panel[Nco:]
+    pre = center(panel[:, :T_pre], axis=1)
+    omega = simplex_weights(pre[:N_co], pre[N_co:].mean(axis=0), ridge)
+    controls, treated = panel[:N_co], panel[N_co:]
     return treated.mean(axis=0) - np.average(controls, axis=0, weights=omega)
 
 
-def estimate_extrinsic_sdid(Y, Nco, T0):
+def estimate_extrinsic_sdid(Y, N_co, T_pre):
     """Fit one set of time weights for the average post-treatment composition."""
     N, T, K = Y.shape
-    controls = Y[:Nco]
-    variance = np.diff(controls[:, :T0], axis=1).var(ddof=1)
-    xi2 = math.sqrt((N - Nco) * (T - T0) * K) * variance
-    gap = unit_gap(Y, Nco, T0, xi2 * T0)
+    controls = Y[:N_co]
+    variance = np.diff(controls[:, :T_pre], axis=1).var(ddof=1)
+    xi2 = math.sqrt((N - N_co) * (T - T_pre) * K) * variance
+    gap = unit_gap(Y, N_co, T_pre, xi2 * T_pre)
 
     # Center each component over controls to fit the time-weight intercept.
     periods = center(controls, axis=0).swapaxes(0, 1)
-    post_mean = periods[T0:].mean(axis=0)
-    lam = simplex_weights(periods[:T0], post_mean, 1e-12 * variance * Nco)
-    return gap[T0:].mean(axis=0) - lam @ gap[:T0]
+    post_mean = periods[T_pre:].mean(axis=0)
+    lam = simplex_weights(periods[:T_pre], post_mean, 1e-12 * variance * N_co)
+    return gap[T_pre:].mean(axis=0) - lam @ gap[:T_pre]
 
 
-def estimate_intrinsic_sdid(Y, Nco, T0):
+def estimate_intrinsic_sdid(Y, N_co, T_pre):
     """Fit period-specific shifts in centered log-ratios, then average effects in proportions."""
-    Z = center(np.log(Y.clip(min=1e-300)), axis=-1)
+    Z = center(np.log(Y), axis=-1)
     N, T, K = Z.shape
-    controls, treated = Z[:Nco], Z[Nco:]
-    changes = np.diff(controls[:, :T0], axis=1)
-    variance = max(1e-12, changes.var(axis=(0, 1)).sum() / (K - 1))
-    eta = math.sqrt((N - Nco) * (T - T0) * (K - 1)) * variance
-    gap = unit_gap(Z, Nco, T0, eta * T0)
+    controls, treated = Z[:N_co], Z[N_co:]
+    changes = np.diff(controls[:, :T_pre], axis=1)
+    variance = changes.var(axis=(0, 1)).sum() / (K - 1)
+    eta = math.sqrt((N - N_co) * (T - T_pre) * (K - 1)) * variance
+    gap = unit_gap(Z, N_co, T_pre, eta * T_pre)
 
     periods = center(controls, axis=0).swapaxes(0, 1)
-    time_ridge = 1e-12 * variance * Nco
+    time_ridge = 1e-12 * variance * N_co
     shifts = []
-    for t in range(T0, T):
-        lam = simplex_weights(periods[:T0], periods[t], time_ridge)
-        shifts.append(gap[t] - lam @ gap[:T0])
+    for t in range(T_pre, T):
+        lam = simplex_weights(periods[:T_pre], periods[t], time_ridge)
+        shifts.append(gap[t] - lam @ gap[:T_pre])
 
-    counterfactual = softmax(treated[:, T0:] - shifts, axis=-1)
-    return (Y[Nco:, T0:] - counterfactual).mean(axis=(0, 1))
+    counterfactual = softmax(treated[:, T_pre:] - shifts, axis=-1)
+    return (Y[N_co:, T_pre:] - counterfactual).mean(axis=(0, 1))
