@@ -66,7 +66,7 @@ def run_trial(_, units, periods, post_periods, treated_share, psi, params):
 def metrics(truth, estimates):
     errors = 100 * (estimates - truth)
     return {
-        "sd": np.sqrt(errors.var(axis=0, ddof=1).mean()),
+        "sd": np.sqrt(errors.var(axis=0, ddof=0).mean()),
         "rmse": np.sqrt((errors**2).mean()),
         "mae": np.abs(errors).mean(),
     }
